@@ -17,6 +17,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run db:generate
+      - run: npm run build:packages
       - run: npm test --workspace=apps/api
       - run: npm run build
         env:
