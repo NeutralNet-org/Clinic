@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: clinic-api
+    env: node
+    plan: free
+    buildCommand: npm install && npm run db:generate && npm run build -w packages/database -w packages/logger -w packages/ai-adapter && npm run build -w api
+    startCommand: npm run start:prod --workspace=apps/api
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PORT
+        value: 5000
+
+  - type: web
+    name: clinic-web
+    env: node
+    plan: free
+    buildCommand: npm install && npm run db:generate && npm run build:packages && npm run build -w web
+    startCommand: npm run start --workspace=apps/web
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_API_URL
+        sync: false

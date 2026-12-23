@@ -1,0 +1,346 @@
+// Prisma Schema - Shared Database
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Tenant {
+  id            String         @id @default(uuid())
+  name          String
+  subdomain     String         @unique
+  customDomain  String?        @unique
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  config        TenantConfig?
+  users         User[]
+  departments   Department[]
+  patients      Patient[]
+  appointments  Appointment[]
+  consultations Consultation[]
+  billing       Invoice[]
+  knowledge     KnowledgeBase[]
+  drugInventories DrugInventory[]
+}
+
+model TenantConfig {
+  id             String   @id @default(uuid())
+  tenantId       String   @unique
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  primaryColor   String   @default("#1E3A8A") // Tailwind deep blue
+  secondaryColor String   @default("#10B981") // Tailwind emerald
+  logoUrl        String?
+  faviconUrl     String?
+  clinicPhone    String?
+  clinicEmail    String?
+  clinicAddress  String?
+  businessHours  Json?    // Structured day-by-day JSON
+  enabledModules String[] @default(["patients", "appointments", "billing"]) // Configured modules
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        String           // e.g., "ADMIN", "DOCTOR", "NURSE", "RECEPTIONIST", "PATIENT"
+  description String?
+  permissions RolePermission[]
+  users       User[]
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  action      String           // e.g., "CREATE", "READ", "UPDATE", "DELETE"
+  resource    String           // e.g., "PATIENT", "CLINICAL_NOTE", "INVOICE"
+  description String?
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id                 String    @id @default(uuid())
+  tenantId           String
+  tenant             Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email              String
+  passwordHash       String
+  firstName          String
+  lastName           String
+  phone              String?
+  roleId             String
+  role               Role      @relation(fields: [roleId], references: [id])
+  isActive           Boolean   @default(true)
+  isMfaEnabled       Boolean   @default(false)
+  mfaSecret          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  patientProfile     Patient?
+  doctorProfile      Doctor?
+  auditLogs          AuditLog[]
+
+  @@unique([tenantId, email])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  timestamp  DateTime @default(now())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenantId   String
+  action     String   // e.g., "READ_PATIENT", "WRITE_PRESCRIPTION", "LOGIN"
+  resource   String   // e.g., "PATIENT/123", "INVOICE/456"
+  ipAddress  String
+  userAgent  String
+  details    Json?    // Detailed parameters/diff of the action
+}
+
+model Department {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  doctors     Doctor[]
+}
+
+model Patient {
+  id                      String         @id @default(uuid())
+  tenantId                String
+  tenant                  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId                  String?        @unique
+  user                    User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  medicalRecordNumber     String         @unique // Formatted MRN: CLI-YYYYMM-XXXX
+  bloodGroup              String?
+  allergies               String[]       @default([])
+  chronicConditions       String[]       @default([])
+  emergencyContactName    String?
+  emergencyContactPhone   String?
+  emergencyContactRelation String?
+  insuranceProvider       String?
+  insurancePolicyNumber   String?
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+  appointments            Appointment[]
+  consultations           Consultation[]
+  invoices                Invoice[]
+  prescriptions           Prescription[]
+  labRequests             LabRequest[]
+  familyHistory           Json?          @default("[]")
+  vaccinationHistory      Json?          @default("[]")
+  documents               PatientDocument[]
+}
+
+model PatientDocument {
+  id          String   @id @default(uuid())
+  tenantId    String
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  title       String
+  fileUrl     String
+  fileType    String
+  uploadedAt  DateTime @default(now())
+}
+
+model Doctor {
+  id             String         @id @default(uuid())
+  userId         String         @unique
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  licenseNumber  String         @unique
+  specialization String
+  consultationFee Decimal        @db.Decimal(10, 2)
+  departmentId   String
+  department     Department     @relation(fields: [departmentId], references: [id])
+  appointments   Appointment[]
+  consultations  Consultation[]
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+model Appointment {
+  id               String            @id @default(uuid())
+  tenantId         String
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patientId        String
+  patient          Patient           @relation(fields: [patientId], references: [id])
+  doctorId         String
+  doctor           Doctor            @relation(fields: [doctorId], references: [id])
+  startTime        DateTime
+  endTime          DateTime
+  status           AppointmentStatus @default(PENDING)
+  notes            String?
+  consultationRoom String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  consultation     Consultation?
+}
+
+model Consultation {
+  id            String         @id @default(uuid())
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  appointmentId String         @unique
+  appointment   Appointment    @relation(fields: [appointmentId], references: [id])
+  patientId     String
+  patient        Patient        @relation(fields: [patientId], references: [id])
+  doctorId      String
+  doctor         Doctor         @relation(fields: [doctorId], references: [id])
+  symptoms      String
+  diagnosis     String
+  clinicalNotes String         @db.Text
+  treatmentPlan String?        @db.Text
+  vitals        Json?          @default("{}")
+  referralNotes String?        @db.Text
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  prescriptions Prescription[]
+  labRequests   LabRequest[]
+}
+
+enum PrescriptionStatus {
+  ACTIVE
+  COMPLETED
+  DISPENSED
+  CANCELLED
+}
+
+model Prescription {
+  id             String             @id @default(uuid())
+  tenantId       String
+  consultationId String
+  consultation   Consultation       @relation(fields: [consultationId], references: [id])
+  patientId      String
+  patient        Patient            @relation(fields: [patientId], references: [id])
+  status           PrescriptionStatus @default(ACTIVE)
+  notes            String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  items            PrescriptionItem[]
+  pharmacyDispatch    Json?              @default("{}")
+  renewals            Json?              @default("[]")
+  dispensationDetails Json?              @default("{}")
+}
+
+model PrescriptionItem {
+  id             String       @id @default(uuid())
+  prescriptionId String
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  drugName       String
+  dosage         String       // e.g., "500mg"
+  frequency      String       // e.g., "Twice daily"
+  duration       String       // e.g., "7 days"
+  instructions   String?      // e.g., "Take after food"
+  refillsAllowed Int          @default(0)
+}
+
+model DrugInventory {
+  id                String   @id @default(uuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  drugName          String   @unique
+  stockCount        Int      @default(100)
+  lowStockThreshold Int      @default(20)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+enum LabRequestStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+model LabRequest {
+  id             String           @id @default(uuid())
+  tenantId       String
+  consultationId String
+  consultation   Consultation     @relation(fields: [consultationId], references: [id])
+  patientId      String
+  patient        Patient          @relation(fields: [patientId], references: [id])
+  testName       String           // e.g., "Complete Blood Count (CBC)"
+  status        LabRequestStatus @default(PENDING)
+  notes         String?
+  resultFileUrl String?
+  reviewedAt    DateTime?
+  reviewedBy    String?
+  sampleStatus  String?          @default("PENDING")
+  resultsData   Json?            @default("{}")
+  createdAt     DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PAID
+  PARTIALLY_PAID
+  VOID
+}
+
+model Invoice {
+  id             String        @id @default(uuid())
+  tenantId       String
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patientId      String
+  patient        Patient       @relation(fields: [patientId], references: [id])
+  totalAmount    Decimal       @db.Decimal(10, 2)
+  taxAmount      Decimal       @db.Decimal(10, 2) @default(0.00)
+  discountAmount Decimal       @db.Decimal(10, 2) @default(0.00)
+  status         InvoiceStatus @default(UNPAID)
+  dueDate        DateTime
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  items          InvoiceItem[]
+  payments       Payment[]
+  insuranceClaim Json?         @default("{}")
+}
+
+model InvoiceItem {
+  id          String   @id @default(uuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  quantity    Int      @default(1)
+  total       Decimal  @db.Decimal(10, 2)
+}
+
+model Payment {
+  id            String   @id @default(uuid())
+  tenantId      String
+  invoiceId     String
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id])
+  amount        Decimal  @db.Decimal(10, 2)
+  paymentMethod String   // e.g., "STRIPE", "PAYPAL", "CASH", "CARD"
+  transactionId String?  // External payment processor reference
+  status        String   // "SUCCESS", "FAILED", "REFUNDED"
+  paidAt        DateTime @default(now())
+}
+
+model KnowledgeBase {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title       String
+  contentType String   // "TEXT", "PDF"
+  content     String   @db.Text
+  fileUrl     String?  // Storage reference for uploaded PDFs
+  // Note: Vector field will be handled via pgvector raw migrations:
+  // vectorEmbedding Unsupported("vector(1536)")?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

@@ -1,0 +1,18 @@
+{
+  "name": "clinic-management-platform",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "db:generate": "npx prisma generate --schema=packages/database/prisma/schema.prisma",
+    "build:packages": "npm run build -w packages/database -w packages/logger -w packages/ai-adapter -w packages/ui-shared",
+    "build": "npm run db:generate && npm run build:packages && npm run build -w api && npm run build -w web"
+  },
+
+  "dependencies": {
+    "@neondatabase/serverless": "^1.1.0"
+  }
+}
